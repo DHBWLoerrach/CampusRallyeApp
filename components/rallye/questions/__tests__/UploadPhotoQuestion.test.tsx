@@ -356,7 +356,7 @@ describe('UploadPhotoQuestion', () => {
           finishUpload = resolve;
         })
       );
-      const { getByTestId, getByRole } = await renderWithPicture();
+      const { getByTestId, getByRole, getByText } = await renderWithPicture();
 
       await fireEvent.press(getByRole('checkbox'));
       // fireEvent settles with the handler, which stays pending here.
@@ -364,7 +364,7 @@ describe('UploadPhotoQuestion', () => {
       await waitFor(() => {
         expect(mockSubmitPhotoAnswerAndAdvance).toHaveBeenCalledTimes(1);
       });
-      await fireEvent.press(getByTestId('button-face-frown-open'));
+      await fireEvent.press(getByText('common.surrender'));
       await act(async () => {
         finishUpload({ status: 'sent' });
       });
@@ -424,11 +424,11 @@ describe('UploadPhotoQuestion', () => {
     it('calls submitAnswerAndAdvance with zero points on surrender', async () => {
       mockedConfirm.mockResolvedValueOnce(true);
 
-      const { getByTestId } = await render(
+      const { getByText } = await render(
         <UploadPhotoQuestion question={baseQuestion} />
       );
 
-      await fireEvent.press(getByTestId('button-face-frown-open'));
+      await fireEvent.press(getByText('common.surrender'));
 
       await waitFor(() => {
         expect(mockSubmitAnswerAndAdvance).toHaveBeenCalledWith({
@@ -444,11 +444,11 @@ describe('UploadPhotoQuestion', () => {
     it('does not surrender when user cancels confirmation', async () => {
       mockedConfirm.mockResolvedValueOnce(false);
 
-      const { getByTestId } = await render(
+      const { getByText } = await render(
         <UploadPhotoQuestion question={baseQuestion} />
       );
 
-      await fireEvent.press(getByTestId('button-face-frown-open'));
+      await fireEvent.press(getByText('common.surrender'));
 
       await waitFor(() => {
         expect(mockedConfirm).toHaveBeenCalled();
@@ -459,12 +459,11 @@ describe('UploadPhotoQuestion', () => {
 
     it('does not submit a new photo while the surrender is being saved', async () => {
       mockSubmitAnswerAndAdvance.mockReturnValueOnce(new Promise(() => {}));
-      const { getByTestId, queryByTestId, queryByRole } = await render(
-        <UploadPhotoQuestion question={baseQuestion} />
-      );
+      const { getByTestId, getByText, queryByTestId, queryByRole } =
+        await render(<UploadPhotoQuestion question={baseQuestion} />);
 
       // fireEvent settles with the handler, which stays pending here.
-      void fireEvent.press(getByTestId('button-face-frown-open'));
+      void fireEvent.press(getByText('common.surrender'));
       await waitFor(() => {
         expect(mockSubmitAnswerAndAdvance).toHaveBeenCalledTimes(1);
       });
@@ -480,11 +479,11 @@ describe('UploadPhotoQuestion', () => {
 
     it('sends a photo after the surrender was cancelled', async () => {
       mockedConfirm.mockResolvedValueOnce(false);
-      const { getByTestId, getByRole } = await render(
+      const { getByTestId, getByRole, getByText } = await render(
         <UploadPhotoQuestion question={baseQuestion} />
       );
 
-      await fireEvent.press(getByTestId('button-face-frown-open'));
+      await fireEvent.press(getByText('common.surrender'));
       await waitFor(() => expect(mockedConfirm).toHaveBeenCalled());
       await fireEvent.press(getByTestId('button-camera'));
       await waitFor(() => expect(getByRole('checkbox')).toBeTruthy());

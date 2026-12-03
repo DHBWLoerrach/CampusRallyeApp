@@ -14,7 +14,7 @@ export const translations = {
     'common.select': 'Auswählen',
     'common.back': 'Zurück',
     'common.next': 'Weiter',
-    'common.surrender': 'Aufgeben',
+    'common.surrender': 'Aufgabe überspringen',
     'common.loading': 'Lade…',
     'common.offline': 'Offline',
     'common.openSettings': 'Einstellungen öffnen',
@@ -154,7 +154,7 @@ export const translations = {
       'Foto-Uploads benötigen eine Internetverbindung.',
     'question.photo.offlineNotice': 'Offline: Foto-Uploads benötigen Internet.',
     'question.error.submitPhoto': 'Foto konnte nicht gesendet werden.',
-    'question.error.surrender': 'Beim Aufgeben ist ein Fehler aufgetreten.',
+    'question.error.surrender': 'Aufgabe konnte nicht übersprungen werden.',
     'question.unknown.title': 'Unbekannter Fragetyp',
     'question.unknown.message':
       'Dieser Fragetyp wird aktuell nicht unterstützt: {{type}}',
@@ -171,9 +171,10 @@ export const translations = {
     'confirm.answer.message':
       'Willst du wirklich "{{answer}}" als Antwort abschicken?',
     'confirm.answer.confirm': 'Antwort senden',
-    'confirm.surrender.title': 'Sicherheitsfrage',
-    'confirm.surrender.message': 'Willst du diese Aufgabe wirklich aufgeben?',
-    'confirm.surrender.confirm': 'Ja, ich möchte aufgeben',
+    'confirm.surrender.title': 'Aufgabe überspringen?',
+    'confirm.surrender.message': 'Für diese Aufgabe bekommst du keine Punkte.',
+    'confirm.surrender.cancel': 'Bei der Aufgabe bleiben',
+    'confirm.surrender.confirm': 'Überspringen',
     'confirm.exit.title': 'Teilnahme an der Rallye beenden',
     'confirm.exit.message':
       'Möchtest du die Teilnahme an der Rallye wirklich beenden? Die Teamzuordnung auf diesem Gerät wird gelöscht.',
@@ -220,7 +221,7 @@ export const translations = {
     'common.select': 'Select',
     'common.back': 'Back',
     'common.next': 'Next',
-    'common.surrender': 'Surrender',
+    'common.surrender': 'Skip task',
     'common.loading': 'Loading…',
     'common.offline': 'Offline',
     'common.openSettings': 'Open settings',
@@ -356,7 +357,7 @@ export const translations = {
       'Photo uploads require an internet connection.',
     'question.photo.offlineNotice': 'Offline: photo uploads require internet.',
     'question.error.submitPhoto': 'Photo could not be sent.',
-    'question.error.surrender': 'An error occurred while surrendering.',
+    'question.error.surrender': 'Could not skip this task.',
     'question.unknown.title': 'Unknown question type',
     'question.unknown.message':
       'This question type is not supported yet: {{type}}',
@@ -373,9 +374,10 @@ export const translations = {
     'confirm.answer.message':
       'Do you really want to submit "{{answer}}" as your answer?',
     'confirm.answer.confirm': 'Submit answer',
-    'confirm.surrender.title': 'Security question',
-    'confirm.surrender.message': 'Do you really want to give up this task?',
-    'confirm.surrender.confirm': 'Yes, I want to give up',
+    'confirm.surrender.title': 'Skip this task?',
+    'confirm.surrender.message': 'You won’t earn any points for this task.',
+    'confirm.surrender.cancel': 'Stay on this task',
+    'confirm.surrender.confirm': 'Skip',
     'confirm.exit.title': 'End participation',
     'confirm.exit.message':
       'Do you really want to end participation? The team assignment on this device will be removed.',

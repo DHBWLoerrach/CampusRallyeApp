@@ -125,7 +125,6 @@ function PhotoCamera({
               {t('question.photo.switch')}
             </UIButton>
             <UIButton
-              icon="face-frown-open"
               color={Colors.dhbwGray}
               disabled={disabled}
               onPress={onSurrender}
@@ -229,7 +228,6 @@ function ImagePreview({
               {t('question.photo.send')}
             </UIButton>
             <UIButton
-              icon="face-frown-open"
               color={Colors.dhbwGray}
               disabled={sending}
               onPress={onSurrender}

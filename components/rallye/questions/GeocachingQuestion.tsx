@@ -771,11 +771,7 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
 
           {/* Surrender */}
           <InfoBox mb={0}>
-            <UIButton
-              icon="face-frown-open"
-              color={Colors.dhbwGray}
-              onPress={handleSurrender}
-            >
+            <UIButton color={Colors.dhbwGray} onPress={handleSurrender}>
               {t('common.surrender')}
             </UIButton>
           </InfoBox>
@@ -922,11 +918,7 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
                   ? t('question.qr.scan')
                   : t('common.loading')}
             </UIButton>
-            <UIButton
-              icon="face-frown-open"
-              color={Colors.dhbwGray}
-              onPress={handleSurrender}
-            >
+            <UIButton color={Colors.dhbwGray} onPress={handleSurrender}>
               {t('common.surrender')}
             </UIButton>
           </View>

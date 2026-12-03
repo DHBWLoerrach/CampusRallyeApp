@@ -71,7 +71,7 @@ export function useAnswerSubmission(question: Question) {
         title: t('confirm.surrender.title'),
         message: t('confirm.surrender.message'),
         confirmText: t('confirm.surrender.confirm'),
-        cancelText: t('common.cancel'),
+        cancelText: t('confirm.surrender.cancel'),
         destructive: true,
       });
       if (!confirmed) return false;

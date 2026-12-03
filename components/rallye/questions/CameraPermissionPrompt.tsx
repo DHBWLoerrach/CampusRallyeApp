@@ -82,11 +82,7 @@ export default function CameraPermissionPrompt({
           </UIButton>
         )}
         <View style={{ marginTop: 10 }}>
-          <UIButton
-            icon="face-frown-open"
-            color={Colors.dhbwGray}
-            onPress={onSurrender}
-          >
+          <UIButton color={Colors.dhbwGray} onPress={onSurrender}>
             {t('common.surrender')}
           </UIButton>
         </View>

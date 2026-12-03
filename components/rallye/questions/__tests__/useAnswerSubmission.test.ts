@@ -4,6 +4,7 @@ import { useAnswerSubmission } from '../useAnswerSubmission';
 import type { Question } from '@/types/rallye';
 import { submitAnswerAndAdvance } from '@/services/storage/answerSubmission';
 import { confirm } from '@/utils/ConfirmAlert';
+import { translate, type TranslationKey } from '@/utils/i18n';
 
 jest.mock('@/services/storage/answerSubmission', () => ({
   submitAnswerAndAdvance: jest.fn(),
@@ -16,9 +17,13 @@ jest.mock('@/services/storage/Store', () => ({
   },
 }));
 
-jest.mock('@/utils/LanguageContext', () => ({
-  useLanguage: () => ({ t: (key: string) => key }),
-}));
+jest.mock('@/utils/LanguageContext', () => {
+  const { translate } =
+    jest.requireActual<typeof import('@/utils/i18n')>('@/utils/i18n');
+  return {
+    useLanguage: () => ({ t: (key: TranslationKey) => translate('de', key) }),
+  };
+});
 
 jest.mock('@/utils/ConfirmAlert', () => ({
   confirm: jest.fn(() => Promise.resolve(true)),
@@ -113,8 +118,8 @@ describe('useAnswerSubmission', () => {
 
     expect(submitted).toBe(false);
     expect(alertSpy).toHaveBeenCalledWith(
-      'common.errorTitle',
-      'question.error.saveAnswer'
+      'Fehler',
+      translate('de', 'question.error.saveAnswer')
     );
   });
 
@@ -134,8 +139,8 @@ describe('useAnswerSubmission', () => {
     });
 
     expect(alertSpy).toHaveBeenCalledWith(
-      'common.errorTitle',
-      'question.error.surrender'
+      'Fehler',
+      'Aufgabe konnte nicht übersprungen werden.'
     );
   });
 
@@ -148,10 +153,10 @@ describe('useAnswerSubmission', () => {
     });
 
     expect(confirm).toHaveBeenCalledWith({
-      title: 'confirm.surrender.title',
-      message: 'confirm.surrender.message',
-      confirmText: 'confirm.surrender.confirm',
-      cancelText: 'common.cancel',
+      title: 'Aufgabe überspringen?',
+      message: 'Für diese Aufgabe bekommst du keine Punkte.',
+      confirmText: 'Überspringen',
+      cancelText: 'Bei der Aufgabe bleiben',
       destructive: true,
     });
     expect(submitAnswerAndAdvance).toHaveBeenCalledWith(
