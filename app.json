@@ -80,7 +80,15 @@
           "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to access your location to navigate to geocaching targets."
         }
       ],
-      "expo-sensors"
+      "expo-sensors",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class expo.modules.gl.** { *; }"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
