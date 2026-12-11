@@ -1251,4 +1251,190 @@ describe('GeocachingQuestion', () => {
     expect(mockWatchHeadingAsync).not.toHaveBeenCalled();
     expect(mockDeviceMotionAddListener).not.toHaveBeenCalled();
   });
+
+  it('does not start watching position if initial position lookup fails after backgrounding', async () => {
+    let rejectInitialPosition!: (reason?: unknown) => void;
+    mockGetCurrentPositionAsync.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectInitialPosition = reject;
+        })
+    );
+
+    await render(<GeocachingQuestion question={baseQuestion} />);
+
+    await waitFor(() => {
+      expect(mockGetCurrentPositionAsync).toHaveBeenCalledTimes(1);
+    });
+
+    const changeListeners = jest
+      .mocked(AppState.addEventListener)
+      .mock.calls.filter(([type]) => type === 'change');
+    const appStateListener = changeListeners.at(-1)?.[1];
+    expect(appStateListener).toBeDefined();
+
+    await act(async () => {
+      appStateListener!('background');
+    });
+
+    await act(async () => {
+      rejectInitialPosition(new Error('location unavailable'));
+    });
+
+    expect(mockWatchPositionAsync).not.toHaveBeenCalled();
+    expect(mockWatchHeadingAsync).not.toHaveBeenCalled();
+    expect(mockDeviceMotionAddListener).not.toHaveBeenCalled();
+  });
+
+  it('pauses tracking and unmounts the 3D compass in the background, then resumes without re-prompting', async () => {
+    const { positionRemove, headingRemove } = setupLocationMocks();
+    const deviceMotionRemove = jest.fn();
+    mockDeviceMotionAddListener.mockReturnValue({ remove: deviceMotionRemove });
+
+    let onHeading:
+      | ((heading: {
+          accuracy: number;
+          trueHeading: number;
+          magHeading: number;
+        }) => void)
+      | null = null;
+    mockWatchHeadingAsync.mockImplementation(async (cb: typeof onHeading) => {
+      onHeading = cb;
+      return { remove: headingRemove };
+    });
+
+    const { getByTestId, getByText, queryByTestId, queryByText } = await render(
+      <GeocachingQuestion question={baseQuestion} />
+    );
+
+    await waitFor(() => {
+      expect(mockDeviceMotionAddListener).toHaveBeenCalledTimes(1);
+    });
+    expect(getByTestId('compass-3d-arrow')).toBeTruthy();
+
+    await act(async () => {
+      onHeading?.({ accuracy: 0, trueHeading: 0, magHeading: 0 });
+    });
+    expect(getByText('geocaching.calibrate')).toBeTruthy();
+
+    const changeListeners = jest
+      .mocked(AppState.addEventListener)
+      .mock.calls.filter(([type]) => type === 'change');
+    const appStateListener = changeListeners.at(-1)?.[1];
+    expect(appStateListener).toBeDefined();
+
+    await act(async () => {
+      appStateListener!('background');
+    });
+
+    expect(positionRemove).toHaveBeenCalledTimes(1);
+    expect(headingRemove).toHaveBeenCalledTimes(1);
+    expect(deviceMotionRemove).toHaveBeenCalledTimes(1);
+    expect(queryByTestId('compass-3d-arrow')).toBeNull();
+
+    await act(async () => {
+      appStateListener!('active');
+    });
+
+    await waitFor(() => {
+      expect(mockWatchPositionAsync).toHaveBeenCalledTimes(2);
+      expect(mockWatchHeadingAsync).toHaveBeenCalledTimes(2);
+      expect(mockDeviceMotionAddListener).toHaveBeenCalledTimes(2);
+    });
+    expect(mockRequestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(mockGetForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(mockGetCurrentPositionAsync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ mayShowUserSettingsDialog: false })
+    );
+    expect(mockWatchPositionAsync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ mayShowUserSettingsDialog: false }),
+      expect.any(Function)
+    );
+    expect(queryByText('geocaching.calibrate')).toBeNull();
+    expect(getByTestId('compass-3d-arrow')).toBeTruthy();
+  });
+
+  it('does not loop or lose denial when Android backgrounds the app during a permission dialog', async () => {
+    let resolvePermission!: (value: {
+      status: string;
+      canAskAgain: boolean;
+      granted: boolean;
+    }) => void;
+    mockRequestForegroundPermissionsAsync.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePermission = resolve;
+        })
+    );
+
+    const { getByTestId, getByText } = await render(
+      <GeocachingQuestion question={baseQuestion} />
+    );
+
+    await waitFor(() => {
+      expect(mockRequestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    });
+
+    const changeListeners = jest
+      .mocked(AppState.addEventListener)
+      .mock.calls.filter(([type]) => type === 'change');
+    const appStateListener = changeListeners.at(-1)?.[1];
+    expect(appStateListener).toBeDefined();
+
+    // Android emits 'background' while the system permission dialog is visible.
+    await act(async () => {
+      appStateListener!('background');
+    });
+    expect(getByTestId('compass-3d-arrow')).toBeTruthy();
+
+    await act(async () => {
+      resolvePermission({
+        status: 'denied',
+        canAskAgain: true,
+        granted: false,
+      });
+    });
+
+    await waitFor(() => {
+      expect(getByText('geocaching.error.locationDenied')).toBeTruthy();
+    });
+
+    await act(async () => {
+      appStateListener!('active');
+    });
+
+    expect(mockRequestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(getByText('geocaching.error.locationDenied')).toBeTruthy();
+  });
+
+  it('keeps tracking active during transient inactive app state', async () => {
+    const { positionRemove, headingRemove } = setupLocationMocks();
+    const deviceMotionRemove = jest.fn();
+    mockDeviceMotionAddListener.mockReturnValue({ remove: deviceMotionRemove });
+
+    const { getByTestId } = await render(
+      <GeocachingQuestion question={baseQuestion} />
+    );
+
+    await waitFor(() => {
+      expect(mockDeviceMotionAddListener).toHaveBeenCalledTimes(1);
+    });
+
+    const changeListeners = jest
+      .mocked(AppState.addEventListener)
+      .mock.calls.filter(([type]) => type === 'change');
+    const appStateListener = changeListeners.at(-1)?.[1];
+    expect(appStateListener).toBeDefined();
+
+    await act(async () => {
+      appStateListener!('inactive');
+    });
+
+    expect(positionRemove).not.toHaveBeenCalled();
+    expect(headingRemove).not.toHaveBeenCalled();
+    expect(deviceMotionRemove).not.toHaveBeenCalled();
+    expect(getByTestId('compass-3d-arrow')).toBeTruthy();
+  });
 });

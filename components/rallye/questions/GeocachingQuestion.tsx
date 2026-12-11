@@ -85,6 +85,9 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
 
   // Phase: navigate first, then answer after arrival
   const [phase, setPhase] = useState<Phase>('navigating');
+  const [isBackgrounded, setIsBackgrounded] = useState(
+    () => AppState.currentState === 'background'
+  );
 
   // Location state
   const [distance, setDistance] = useState<number | null>(null);
@@ -127,6 +130,8 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
   const headingSubRef = useRef<Location.LocationSubscription | null>(null);
   const deviceMotionSubRef = useRef<{ remove: () => void } | null>(null);
   const trackingSessionRef = useRef(0);
+  const requestingPermissionRef = useRef(false);
+  const resumeFromBackgroundRef = useRef(false);
   const lastPositionRef = useRef<{
     latitude: number;
     longitude: number;
@@ -207,151 +212,218 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
     positionSubRef.current = null;
     headingSubRef.current = null;
     deviceMotionSubRef.current = null;
+    lastPositionRef.current = null;
   }, []);
 
-  const startTracking = useCallback(async (): Promise<TrackingStart> => {
-    if (!hasCoordinates) return 'skipped';
-    const sessionId = trackingSessionRef.current + 1;
-    trackingSessionRef.current = sessionId;
-    const isStale = () => trackingSessionRef.current !== sessionId;
-    stopTracking();
+  const startTracking = useCallback(
+    async ({
+      requestPermission = true,
+      mayShowUserSettingsDialog = true,
+    }: {
+      requestPermission?: boolean;
+      mayShowUserSettingsDialog?: boolean;
+    } = {}): Promise<TrackingStart> => {
+      if (!hasCoordinates) return 'skipped';
+      const sessionId = trackingSessionRef.current + 1;
+      trackingSessionRef.current = sessionId;
+      const isStale = () => trackingSessionRef.current !== sessionId;
+      stopTracking();
 
-    const { status, canAskAgain } =
-      await Location.requestForegroundPermissionsAsync();
-    if (isStale()) return 'skipped';
-    Logger.debug('Geocaching', `Location permission status: ${status}`);
-    if (status !== 'granted') {
-      Logger.warn('Geocaching', 'Location permission denied');
-      setLocationCanAskAgain(canAskAgain);
-      setLocationDenied(true);
-      return canAskAgain ? 'denied' : 'blocked';
-    }
-    setLocationCanAskAgain(true);
-
-    // Seed initial position immediately so heading callback can compute bearing
-    try {
-      const initialPos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      if (isStale()) return 'skipped';
-      lastPositionRef.current = {
-        latitude: initialPos.coords.latitude,
-        longitude: initialPos.coords.longitude,
-      };
-      Logger.debug(
-        'Geocaching',
-        `Initial position seeded — lat=${initialPos.coords.latitude.toFixed(6)}, lon=${initialPos.coords.longitude.toFixed(6)}`
-      );
-    } catch (e) {
-      Logger.warn('Geocaching', 'Could not seed initial position', e);
-    }
-
-    // Watch position
-    const positionSub = await Location.watchPositionAsync(
-      {
-        accuracy: Location.Accuracy.BestForNavigation,
-        distanceInterval: 1,
-        timeInterval: 1_000,
-      },
-      (loc) => {
-        if (isStale()) return;
-        // Store position for bearing calculations in heading callback
-        lastPositionRef.current = {
-          latitude: loc.coords.latitude,
-          longitude: loc.coords.longitude,
-        };
-
-        if (targetLat == null || targetLon == null) return;
-        const dist = haversineDistance(
-          loc.coords.latitude,
-          loc.coords.longitude,
-          targetLat,
-          targetLon
-        );
-        setDistance(dist);
-
-        // Check proximity
-        if (dist <= radius) {
-          Logger.info(
-            'Geocaching',
-            `Arrived! dist=${dist.toFixed(1)}m <= radius=${radius}m → switching to answering phase`
-          );
-          setPhase('answering');
+      let status: Location.PermissionStatus;
+      let canAskAgain: boolean;
+      if (requestPermission) {
+        requestingPermissionRef.current = true;
+        try {
+          ({ status, canAskAgain } =
+            await Location.requestForegroundPermissionsAsync());
+        } finally {
+          requestingPermissionRef.current = false;
         }
+      } else {
+        ({ status, canAskAgain } =
+          await Location.getForegroundPermissionsAsync());
       }
-    );
-    if (isStale()) {
-      positionSub.remove();
-      return 'skipped';
+      if (isStale()) return 'skipped';
+      Logger.debug('Geocaching', `Location permission status: ${status}`);
+      if (status !== 'granted') {
+        Logger.warn('Geocaching', 'Location permission denied');
+        setLocationCanAskAgain(canAskAgain);
+        setLocationDenied(true);
+        return canAskAgain ? 'denied' : 'blocked';
+      }
+      setLocationCanAskAgain(true);
+
+      // If the app remained backgrounded after the permission prompt closed,
+      // wait until it becomes active again before starting sensors.
+      if (AppState.currentState === 'background') {
+        resumeFromBackgroundRef.current = true;
+        setHeadingAccuracy(null);
+        setDistance(null);
+        setIsBackgrounded(true);
+        return 'skipped';
+      }
+
+      // Seed initial position immediately so heading callback can compute bearing
+      try {
+        const initialPos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+          mayShowUserSettingsDialog,
+        });
+        if (isStale()) return 'skipped';
+        lastPositionRef.current = {
+          latitude: initialPos.coords.latitude,
+          longitude: initialPos.coords.longitude,
+        };
+        Logger.debug(
+          'Geocaching',
+          `Initial position seeded — lat=${initialPos.coords.latitude.toFixed(6)}, lon=${initialPos.coords.longitude.toFixed(6)}`
+        );
+      } catch (e) {
+        Logger.warn('Geocaching', 'Could not seed initial position', e);
+      }
+      if (isStale()) return 'skipped';
+
+      // Watch position
+      const positionSub = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          distanceInterval: 1,
+          timeInterval: 1_000,
+          mayShowUserSettingsDialog,
+        },
+        (loc) => {
+          if (isStale()) return;
+          // Store position for bearing calculations in heading callback
+          lastPositionRef.current = {
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude,
+          };
+
+          if (targetLat == null || targetLon == null) return;
+          const dist = haversineDistance(
+            loc.coords.latitude,
+            loc.coords.longitude,
+            targetLat,
+            targetLon
+          );
+          setDistance(dist);
+
+          // Check proximity
+          if (dist <= radius) {
+            Logger.info(
+              'Geocaching',
+              `Arrived! dist=${dist.toFixed(1)}m <= radius=${radius}m → switching to answering phase`
+            );
+            setPhase('answering');
+          }
+        }
+      );
+      if (isStale()) {
+        positionSub.remove();
+        return 'skipped';
+      }
+      positionSubRef.current = positionSub;
+
+      // Watch heading (compass)
+      // On iOS: watchHeadingAsync is reliable → compute rotation here
+      // On Android: only used for accuracy state; rotation computed in DeviceMotion listener
+      const headingSub = await Location.watchHeadingAsync((heading) => {
+        if (isStale()) return;
+        setHeadingAccuracy(heading.accuracy);
+
+        // On Android: skip rotation computation here — done in DeviceMotion listener
+        if (Platform.OS === 'android') {
+          return;
+        }
+
+        // iOS: use trueHeading, fall back to magHeading
+        const compassHeading =
+          heading.trueHeading >= 0 ? heading.trueHeading : heading.magHeading;
+        updateArrowRotation(compassHeading);
+      });
+      if (isStale()) {
+        headingSub.remove();
+        return 'skipped';
+      }
+      headingSubRef.current = headingSub;
+
+      // Watch device motion for tilt compensation + Android heading+rotation
+      DeviceMotion.setUpdateInterval(50); // 20 fps
+      const deviceMotionSub = DeviceMotion.addListener(({ rotation: rot }) => {
+        if (isStale()) return;
+        if (!rot) return;
+
+        // On Android: derive compass heading from alpha and compute rotation HERE
+        // (watchHeadingAsync is unreliable on many Android devices)
+        if (Platform.OS === 'android') {
+          const heading = normalizeDeg(360 - (rot.alpha * 180) / Math.PI);
+          deviceMotionHeadingRef.current = heading;
+          updateArrowRotation(heading);
+        }
+
+        // Feed device tilt into the 3D camera for perspective compensation
+        tiltXRef.current = (rot.beta * 180) / Math.PI;
+        tiltYRef.current = (rot.gamma * 180) / Math.PI;
+      });
+      if (isStale()) {
+        deviceMotionSub.remove();
+        return 'skipped';
+      }
+      deviceMotionSubRef.current = deviceMotionSub;
+      return 'started';
+    },
+    [
+      hasCoordinates,
+      radius,
+      stopTracking,
+      targetLat,
+      targetLon,
+      updateArrowRotation,
+    ]
+  );
+
+  // Pause sensors and the 3D WebGL canvas while the app is backgrounded.
+  useEffect(() => {
+    if (phase !== 'navigating' || locationDenied) {
+      resumeFromBackgroundRef.current = false;
+      setIsBackgrounded(false);
+      return;
     }
-    positionSubRef.current = positionSub;
 
-    // Watch heading (compass)
-    // On iOS: watchHeadingAsync is reliable → compute rotation here
-    // On Android: only used for accuracy state; rotation computed in DeviceMotion listener
-    const headingSub = await Location.watchHeadingAsync((heading) => {
-      if (isStale()) return;
-      setHeadingAccuracy(heading.accuracy);
-
-      // On Android: skip rotation computation here — done in DeviceMotion listener
-      if (Platform.OS === 'android') {
+    setIsBackgrounded(AppState.currentState === 'background');
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      // Android reports 'background' while a system permission dialog is shown;
+      // ignore it so the in-flight permission result is not discarded.
+      if (nextState === 'background' && requestingPermissionRef.current) {
         return;
       }
 
-      // iOS: use trueHeading, fall back to magHeading
-      const compassHeading =
-        heading.trueHeading >= 0 ? heading.trueHeading : heading.magHeading;
-      updateArrowRotation(compassHeading);
-    });
-    if (isStale()) {
-      headingSub.remove();
-      return 'skipped';
-    }
-    headingSubRef.current = headingSub;
-
-    // Watch device motion for tilt compensation + Android heading+rotation
-    DeviceMotion.setUpdateInterval(50); // 20 fps
-    const deviceMotionSub = DeviceMotion.addListener(({ rotation: rot }) => {
-      if (isStale()) return;
-      if (!rot) return;
-
-      // On Android: derive compass heading from alpha and compute rotation HERE
-      // (watchHeadingAsync is unreliable on many Android devices)
-      if (Platform.OS === 'android') {
-        const heading = normalizeDeg(360 - (rot.alpha * 180) / Math.PI);
-        deviceMotionHeadingRef.current = heading;
-        updateArrowRotation(heading);
+      const backgrounded = nextState === 'background';
+      if (backgrounded) {
+        resumeFromBackgroundRef.current = true;
+        setHeadingAccuracy(null);
+        setDistance(null);
       }
-
-      // Feed device tilt into the 3D camera for perspective compensation
-      tiltXRef.current = (rot.beta * 180) / Math.PI;
-      tiltYRef.current = (rot.gamma * 180) / Math.PI;
+      setIsBackgrounded(backgrounded);
     });
-    if (isStale()) {
-      deviceMotionSub.remove();
-      return 'skipped';
-    }
-    deviceMotionSubRef.current = deviceMotionSub;
-    return 'started';
-  }, [
-    hasCoordinates,
-    radius,
-    stopTracking,
-    targetLat,
-    targetLon,
-    updateArrowRotation,
-  ]);
+    return () => subscription.remove();
+  }, [phase, locationDenied]);
 
   useEffect(() => {
-    if (phase === 'navigating') {
-      void startTracking();
+    if (phase === 'navigating' && !isBackgrounded) {
+      const isResume = resumeFromBackgroundRef.current;
+      resumeFromBackgroundRef.current = false;
+      void startTracking({
+        requestPermission: !isResume,
+        mayShowUserSettingsDialog: !isResume,
+      });
     }
 
     return () => {
       trackingSessionRef.current += 1;
       stopTracking();
     };
-  }, [phase, startTracking, stopTracking]);
+  }, [phase, isBackgrounded, startTracking, stopTracking]);
 
   // Location access may have been granted in the system settings meanwhile
   useEffect(() => {
@@ -361,7 +433,10 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
       void Location.getForegroundPermissionsAsync().then(({ granted }) => {
         if (!granted) return;
         setLocationDenied(false);
-        void startTracking();
+        void startTracking({
+          requestPermission: false,
+          mayShowUserSettingsDialog: false,
+        });
       });
     });
     return () => subscription.remove();
@@ -736,6 +811,8 @@ export default function GeocachingQuestion({ question }: QuestionProps) {
                   {t('geocaching.skipCalibration')}
                 </UIButton>
               </View>
+            ) : isBackgrounded ? (
+              <View style={{ width: 200, height: 200 }} />
             ) : (
               <Suspense
                 fallback={

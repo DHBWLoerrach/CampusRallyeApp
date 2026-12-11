@@ -1,5 +1,5 @@
 /* eslint-disable react/no-unknown-property */
-import React, { useRef, useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber/native';
 import type { ExtrudeGeometryOptions, Group, Shape } from 'three';
 
@@ -157,6 +157,14 @@ const clamp = (v: number, min: number, max: number) =>
 
 // -- Arrow mesh --------------------------------------------------------------
 
+const EXTRUDE_SETTINGS: ExtrudeGeometryOptions = {
+  depth: 0.18,
+  bevelEnabled: true,
+  bevelThickness: 0.1,
+  bevelSize: 0.08,
+  bevelSegments: 10,
+};
+
 function ArrowMesh({ angleRef, tiltXRef, tiltYRef }: Props) {
   const groupRef = useRef<Group>(null);
   const initialized = useRef(false);
@@ -164,37 +172,8 @@ function ArrowMesh({ angleRef, tiltXRef, tiltYRef }: Props) {
   const smoothPitch = useRef(0);
   const smoothRoll = useRef(0);
 
-  // Build geometry once
-  const geometry = useMemo(() => {
-    const shape = createChevronShape();
-    const extrudeSettings: ExtrudeGeometryOptions = {
-      depth: 0.18,
-      bevelEnabled: true,
-      bevelThickness: 0.1,
-      bevelSize: 0.08,
-      bevelSegments: 10,
-    };
-    const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
-    // Center the extrusion on Z so it's symmetric
-    geo.translate(0, 0, -0.09);
-    geo.computeVertexNormals();
-    return geo;
-  }, []);
-
-  // Single material for the entire mesh — the 3D lighting + bevel create
-  // natural shading differences between the flat faces and rounded edges.
-  const material = useMemo(
-    () =>
-      new THREE.MeshStandardMaterial({
-        color: '#E53935',
-        metalness: 0.3,
-        roughness: 0.45,
-        emissive: '#B71C1C',
-        emissiveIntensity: 0.15,
-        side: THREE.DoubleSide,
-      }),
-    []
-  );
+  // Pure JS outline (no GPU resources); R3F owns and disposes the mesh geometry/material.
+  const shape = useMemo(() => createChevronShape(), []);
 
   useFrame((_, delta) => {
     if (!groupRef.current) return;
@@ -230,7 +209,19 @@ function ArrowMesh({ angleRef, tiltXRef, tiltYRef }: Props) {
     <group ref={groupRef}>
       {/* Lay the chevron flat in the XZ plane so it points "forward" */}
       <group rotation={[-Math.PI / 2, 0, 0]}>
-        <mesh geometry={geometry} material={material} castShadow />
+        {/* Center the extrusion on Z so it's symmetric */}
+        <mesh position={[0, 0, -0.09]} castShadow>
+          <extrudeGeometry args={[shape, EXTRUDE_SETTINGS]} />
+          {/* Single material — the 3D lighting + bevel create natural shading */}
+          <meshStandardMaterial
+            color="#E53935"
+            metalness={0.3}
+            roughness={0.45}
+            emissive="#B71C1C"
+            emissiveIntensity={0.15}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
       </group>
     </group>
   );
