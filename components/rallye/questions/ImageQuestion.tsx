@@ -105,6 +105,7 @@ export default function ImageQuestion({ question }: QuestionProps) {
                   borderRadius: 8,
                 }}
                 resizeMode="contain"
+                resizeMethod="resize"
               />
             </InfoBox>
           ) : null}

@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { File } from 'expo-file-system';
 import { QuestionProps } from '@/types/rallye';
 import {
   submitAnswerAndAdvance,
@@ -30,6 +31,14 @@ import { useAnswerSubmission } from './useAnswerSubmission';
 import CameraPermissionPrompt from './CameraPermissionPrompt';
 
 type Picture = { uri: string };
+
+function deleteTemporaryPhoto(uri: string) {
+  try {
+    new File(uri).delete();
+  } catch (error) {
+    console.warn('Could not remove temporary camera photo:', error);
+  }
+}
 
 type PhotoCameraProps = {
   cameraRef: React.RefObject<CameraView | null>;
@@ -174,6 +183,7 @@ function ImagePreview({
             source={{ uri: picture.uri }}
             style={globalStyles.uploadStyles.image}
             resizeMode="contain"
+            resizeMethod="resize"
           />
         </InfoBox>
         {showConsent ? (
@@ -213,6 +223,7 @@ function ImagePreview({
             <UIButton
               icon="recycle"
               color={Colors.dhbwGray}
+              disabled={sending}
               onPress={onNewPhoto}
             >
               {t('question.photo.new')}
@@ -257,6 +268,8 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
   const [sending, setSending] = useState(false);
   const cameraRef = useRef<CameraView | null>(null);
   const mountedRef = useRef(true);
+  const pictureUriRef = useRef<string | null>(null);
+  const takingPictureRef = useRef(false);
   // Photo submit and surrender both save the answer to this question. The
   // server keeps the first one, so only one of them may run at a time.
   const submittingRef = useRef(false);
@@ -268,9 +281,21 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
 
   const team = store$.team.get();
 
+  const discardPicture = (uri: string | null = pictureUriRef.current) => {
+    if (!uri) return;
+    if (pictureUriRef.current === uri) {
+      pictureUriRef.current = null;
+    }
+    deleteTemporaryPhoto(uri);
+  };
+
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (pictureUriRef.current && !submittingRef.current) {
+        discardPicture(pictureUriRef.current);
+      }
     };
   }, []);
 
@@ -280,10 +305,16 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
     try {
       await surrender({
         errorMessageKey: 'question.error.surrender',
-        onConfirmed: () => setPicture(null),
+        onConfirmed: () => {
+          discardPicture();
+          setPicture(null);
+        },
       });
     } finally {
       submittingRef.current = false;
+      if (!mountedRef.current) {
+        discardPicture();
+      }
     }
   };
 
@@ -304,20 +335,32 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
   }
 
   const handleTakePicture = async () => {
+    if (takingPictureRef.current || submittingRef.current) return;
+    takingPictureRef.current = true;
     try {
       const pic = await (cameraRef.current as any)?.takePictureAsync();
-      if (pic) {
-        setConsented(false);
-        setPicture(pic);
+      if (!pic?.uri) return;
+      if (!mountedRef.current || submittingRef.current) {
+        deleteTemporaryPhoto(pic.uri);
+        return;
       }
+      if (pictureUriRef.current && pictureUriRef.current !== pic.uri) {
+        discardPicture(pictureUriRef.current);
+      }
+      pictureUriRef.current = pic.uri;
+      setConsented(false);
+      setPicture(pic);
     } catch (error) {
       console.error('Error taking picture', error);
+    } finally {
+      takingPictureRef.current = false;
     }
   };
 
   const handleSubmitPhoto = async () => {
     if (!picture?.uri || (team?.id && !consented) || submittingRef.current)
       return;
+    const submittedUri = picture.uri;
     submittingRef.current = true;
     setSending(true);
     try {
@@ -329,6 +372,7 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
           isCorrect: false,
           showTourFeedback: false,
         });
+        discardPicture(submittedUri);
         return;
       }
 
@@ -336,17 +380,23 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
         teamId: team.id,
         questionId: question.id,
         pointsAwarded: 0,
-        imageUri: picture.uri,
+        imageUri: submittedUri,
       });
       if (result.status === 'requires_online') {
         Alert.alert(t('common.offline'), t('question.photo.offlineMessage'));
+      } else {
+        discardPicture(submittedUri);
       }
     } catch (e) {
       console.error('Error submitting photo answer:', e);
       Alert.alert(t('common.errorTitle'), t('question.error.submitPhoto'));
     } finally {
       submittingRef.current = false;
-      if (mountedRef.current) setSending(false);
+      if (!mountedRef.current) {
+        discardPicture();
+      } else {
+        setSending(false);
+      }
     }
   };
 
@@ -356,6 +406,8 @@ export default function UploadPhotoQuestion({ question }: QuestionProps) {
         consented={consented}
         onConsentToggle={() => setConsented((current) => !current)}
         onNewPhoto={() => {
+          if (sending) return;
+          discardPicture();
           setConsented(false);
           setPicture(null);
         }}

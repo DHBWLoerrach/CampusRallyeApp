@@ -8,6 +8,14 @@ import { store$ } from '@/services/storage/Store';
 
 const mockSubmitAnswerAndAdvance = jest.fn();
 const mockSubmitPhotoAnswerAndAdvance = jest.fn();
+const mockFile = jest.fn();
+const mockDeleteFile = jest.fn();
+
+jest.mock('expo-file-system', () => ({
+  File: function (...args: unknown[]) {
+    return mockFile(...args);
+  },
+}));
 
 jest.mock('@/services/storage/answerSubmission', () => ({
   submitAnswerAndAdvance: (...args: unknown[]) =>
@@ -161,6 +169,7 @@ describe('UploadPhotoQuestion', () => {
     consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     mockUseCameraPermissions.mockReturnValue([{ granted: true }, jest.fn()]);
     mockTakePictureAsync.mockResolvedValue({ uri: 'file://photo.jpg' });
+    mockFile.mockReturnValue({ delete: mockDeleteFile });
     mockSubmitPhotoAnswerAndAdvance.mockResolvedValue({ status: 'success' });
     mockSubmitAnswerAndAdvance.mockResolvedValue(undefined);
   });
@@ -197,6 +206,34 @@ describe('UploadPhotoQuestion', () => {
       await waitFor(() => {
         expect(queryByTestId('camera-view')).toBeNull();
       });
+    });
+
+    it('ignores concurrent camera captures while a photo is already being taken', async () => {
+      let finishCapture!: (value: { uri: string }) => void;
+      mockTakePictureAsync.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishCapture = resolve;
+        })
+      );
+
+      const { getByTestId, queryByTestId } = await render(
+        <UploadPhotoQuestion question={baseQuestion} />
+      );
+
+      const firstCapture = fireEvent.press(getByTestId('button-camera'));
+      await waitFor(() => {
+        expect(mockTakePictureAsync).toHaveBeenCalledTimes(1);
+      });
+      await fireEvent.press(getByTestId('button-camera'));
+
+      expect(mockTakePictureAsync).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        finishCapture({ uri: 'file://photo-1.jpg' });
+      });
+      await firstCapture;
+
+      expect(queryByTestId('camera-view')).toBeNull();
     });
 
     it('toggles camera facing direction', async () => {
@@ -390,6 +427,111 @@ describe('UploadPhotoQuestion', () => {
           'question.error.submitPhoto'
         );
       });
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deletes the temporary camera photo when retaking a photo', async () => {
+      const { getByTestId } = await renderWithPicture();
+
+      await fireEvent.press(getByTestId('button-recycle'));
+
+      expect(mockFile).toHaveBeenCalledWith('file://photo.jpg');
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes the temporary camera photo once after a successful upload', async () => {
+      const { getByTestId, getByRole, unmount } = await renderWithPicture();
+
+      await fireEvent.press(getByRole('checkbox'));
+      await fireEvent.press(getByTestId('button-envelope'));
+
+      await waitFor(() => {
+        expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+      });
+      expect(mockFile).toHaveBeenCalledWith('file://photo.jpg');
+
+      await unmount();
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the temporary camera photo when offline so the user can retry', async () => {
+      mockSubmitPhotoAnswerAndAdvance.mockResolvedValueOnce({
+        status: 'requires_online',
+      });
+
+      const { getByTestId, getByRole } = await renderWithPicture();
+
+      await fireEvent.press(getByRole('checkbox'));
+      await fireEvent.press(getByTestId('button-envelope'));
+
+      await waitFor(() => {
+        expect(Alert.alert).toHaveBeenCalledWith(
+          'common.offline',
+          'question.photo.offlineMessage'
+        );
+      });
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('deletes the temporary camera photo on unmount when leaving the preview', async () => {
+      const { unmount } = await renderWithPicture();
+
+      await unmount();
+
+      expect(mockFile).toHaveBeenCalledWith('file://photo.jpg');
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits to delete the temporary photo if unmounted while upload is still in flight', async () => {
+      let finishUpload!: (value: { status: string }) => void;
+      mockSubmitPhotoAnswerAndAdvance.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        })
+      );
+      const { getByTestId, getByRole, unmount } = await renderWithPicture();
+
+      await fireEvent.press(getByRole('checkbox'));
+      const send = fireEvent.press(getByTestId('button-envelope'));
+      await waitFor(() => {
+        expect(mockSubmitPhotoAnswerAndAdvance).toHaveBeenCalledTimes(1);
+      });
+
+      await unmount();
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+
+      await act(async () => {
+        finishUpload({ status: 'sent' });
+      });
+      await send;
+
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('deletes the temporary camera photo if unmounted before a surrender dialog is canceled', async () => {
+      let resolveConfirm!: (value: boolean) => void;
+      mockedConfirm.mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveConfirm = resolve;
+        })
+      );
+      const { getByText, unmount } = await renderWithPicture();
+
+      const surrenderPress = fireEvent.press(getByText('common.surrender'));
+      await waitFor(() => {
+        expect(mockedConfirm).toHaveBeenCalledTimes(1);
+      });
+
+      await unmount();
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+
+      await act(async () => {
+        resolveConfirm(false);
+      });
+      await surrenderPress;
+
+      expect(mockFile).toHaveBeenCalledWith('file://photo.jpg');
+      expect(mockDeleteFile).toHaveBeenCalledTimes(1);
     });
   });
 
